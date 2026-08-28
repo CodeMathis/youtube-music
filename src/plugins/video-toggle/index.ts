@@ -184,7 +184,7 @@ export default createPlugin({
         const checkbox = document.querySelector<HTMLInputElement>(
           '.video-switch-button-checkbox',
         ); // custom mode
-        if (checkbox) checkbox.checked = !this.config.hideVideo;
+        if (checkbox) checkbox.checked = !this.config?.hideVideo;
 
         if (player) {
           player.style.margin = showVideo ? '' : 'auto 0px';

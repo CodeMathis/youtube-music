@@ -26,7 +26,7 @@ export function setupProtocolHandler(win: BrowserWindow) {
     args: string[] | undefined = undefined,
   ) => {
     if (Object.keys(songControls).includes(cmd)) {
-      songControls[cmd](args as never);
+      (songControls[cmd] as (...args: unknown[]) => void)(...(args ?? []));
     }
   }) as (cmd: string) => void;
 }
