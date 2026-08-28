@@ -1,20 +1,12 @@
-import { createPlugin } from '@/utils';
-import registerCallback from '@/providers/song-info';
-import { t } from '@/i18n';
+import { net } from 'electron';
+import is from 'electron-is';
 
-type SongInfo = {
-  songDuration?: number;
-  elapsedSeconds?: number;
-  url?: string;
-  videoId?: string;
-  playlistId?: string;
-  imageSrc?: string | null;
-  title?: string;
-  artist?: string;
-  isPaused?: boolean;
-  album?: string | null;
-  views?: number;
-};
+import { createPlugin } from '@/utils';
+import registerCallback, {
+  SongInfo,
+  SongInfoEvent,
+} from '@/providers/song-info';
+import { t } from '@/i18n';
 
 type LumiaData = {
   origin: string;
@@ -36,12 +28,8 @@ type LumiaData = {
 };
 
 export default createPlugin({
-  name: () => t('Lumia Stream'),
-  description: () =>
-    t(
-      'Adds Lumia Stream support. WARNING, on Lumi go to connections and add a new connection to YT Music.\n' +
-        'Set "TH-CH Youtube Music" as the name, "http://127.0.0.1:39231/api/media" as the IP and "39231" as the port.',
-    ),
+  name: () => t('plugins.lumiastream.name'),
+  description: () => t('plugins.lumiastream.description'),
   restartNeeded: true,
   config: {
     enabled: false,
@@ -50,14 +38,14 @@ export default createPlugin({
     const port = 39231;
     const token = 'lsmedia_ytmsI7812';
 
-    const secToMilisec = (t?: number): number | undefined =>
-      t ? Math.round(t * 1000) : undefined;
+    const secToMilisec = (time?: number): number | undefined =>
+      time !== undefined ? Math.round(time * 1000) : undefined;
 
-    let lastTitle = '';
+    let previousStatePaused: boolean | null | undefined = null;
+    let lastVideoId: string | null = null;
 
-    const sendToLumia = (eventType: string, songInfo: SongInfo) => {
-      if (!songInfo.title || !songInfo.artist) {
-        // console.error('Données de chanson invalides.');
+    const post = (eventType: string, songInfo: SongInfo) => {
+      if (!songInfo.title && !songInfo.artist) {
         return;
       }
 
@@ -73,8 +61,8 @@ export default createPlugin({
         cover_url: songInfo.imageSrc || null,
         album_url: songInfo.imageSrc || null,
         title: songInfo.title,
-        artists: [songInfo.artist],
-        status: 'playing',
+        artists: songInfo.artist ? [songInfo.artist] : [],
+        status: songInfo.isPaused ? 'stopped' : 'playing',
         isPaused: songInfo.isPaused,
         album: songInfo.album || null,
         views: songInfo.views,
@@ -82,41 +70,54 @@ export default createPlugin({
 
       const headers = {
         'Content-Type': 'application/json',
-        'Accept': 'application/json',
+        Accept: 'application/json',
         'Access-Control-Allow-Headers': '*',
         'Access-Control-Allow-Origin': '*',
       } as const;
 
       const url = `http://127.0.0.1:${port}/api/media`;
 
-      fetch(url, {
-        method: 'POST',
-        body: JSON.stringify({ token, data }),
-        headers,
-      }).catch((error: { code?: number; errno?: number }) => {
-        console.error(
-          `LumiaStream Error: '${
-            error.code || error.errno || 'unknown'
-          }' - Failed to connect to port ${port}`,
-        );
-      });
+      net
+        .fetch(url, {
+          method: 'POST',
+          body: JSON.stringify({ token, data }),
+          headers,
+        })
+        .catch((error: { code?: number; errno?: number }) => {
+          if (is.dev()) {
+            console.debug(
+              `LumiaStream Error: '${
+                error.code || error.errno || 'unknown'
+              }' - Failed to connect to port ${port}`,
+            );
+          }
+        });
     };
 
     ipc.on('ytmd:player-api-loaded', () =>
       ipc.send('ytmd:setup-time-changed-listener'),
     );
 
-    registerCallback((songInfo: SongInfo) => {
-      if (!songInfo.title || !songInfo.artist) {
-        // console.log('Aucune chanson valide detectee. Ignorer...');
+    registerCallback((songInfo: SongInfo, event: SongInfoEvent) => {
+      if (!songInfo.title && !songInfo.artist) {
         return;
       }
 
-      if (songInfo.title !== lastTitle) {
-        // console.log(`Chanson changee: ${songInfo.title}`);
-        sendToLumia('switchSong', songInfo);
-        lastTitle = songInfo.title;
+      if (
+        event === SongInfoEvent.VideoSrcChanged ||
+        songInfo.videoId !== lastVideoId
+      ) {
+        lastVideoId = songInfo.videoId;
+        previousStatePaused = songInfo.isPaused;
+        post('switchSong', songInfo);
+      } else if (
+        event === SongInfoEvent.PlayOrPaused ||
+        previousStatePaused !== songInfo.isPaused
+      ) {
+        previousStatePaused = songInfo.isPaused;
+        post('playPause', songInfo);
       }
     });
   },
 });
+

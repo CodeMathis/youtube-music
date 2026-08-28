@@ -311,7 +311,11 @@ export default (
 
   changeProtocolHandler((cmd, args) => {
     if (Object.keys(songControls).includes(cmd)) {
-      songControls[cmd as keyof typeof songControls](args as never);
+      (
+        songControls[cmd as keyof typeof songControls] as (
+          ...args: unknown[]
+        ) => void
+      )(...(args ?? []));
       if (
         config().refreshOnPlayPause &&
         (cmd === 'pause' || (cmd === 'play' && !config().unpauseNotification))
